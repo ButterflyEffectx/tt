@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ระบบภาพ 3D Pro</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { overflow: hidden; background: #050510; font-family: 'Segoe UI', sans-serif; }
+    #canvas-container { width: 100vw; height: 100vh; cursor: grab; }
+    #canvas-container.dragging { cursor: grabbing; }
+
+    #ui { position: fixed; top: 20px; left: 20px; color: #e0e8ff; z-index: 100; -webkit-user-select: none; user-select: none; }
+    #ui h1 { font-size: 1.4rem; font-weight: 300; letter-spacing: 2px; text-transform: uppercase; color: #7eb8ff; margin-bottom: 4px; }
+    #ui p { font-size: 0.68rem; opacity: 0.5; letter-spacing: 1px; line-height: 1.6; }
+
+    #controls { position: fixed; top: 20px; right: 20px; z-index: 100; display: flex; flex-direction: column; gap: 7px; min-width: 190px; }
+    .ctrl-btn {
+      background: rgba(12, 20, 50, 0.88);
+      border: 1px solid rgba(100, 160, 255, 0.22);
+      color: #90b8ff;
+      padding: 8px 14px;
+      border-radius: 9px;
+      cursor: pointer;
+      font-size: 0.76rem;
+      letter-spacing: 1px;
+      transition: all 0.18s;
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      text-align: left;
+    }
+    .ctrl-btn:hover { background: rgba(50, 80, 170, 0.45); border-color: rgba(100, 160, 255, 0.55); color: #fff; }
+    .ctrl-btn.active { background: rgba(40, 80, 200, 0.5); border-color: #4a8fff; color: #fff; }
+
+    #color-row {
+      display: none;
+      align-items: center;
+      gap: 9px;
+      background: rgba(12, 20, 50, 0.88);
+      border: 1px solid rgba(100, 160, 255, 0.22);
+      border-radius: 9px;
+      padding: 7px 14px;
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+    }
+    #color-row label { color: #90b8ff; font-size: 0.76rem; letter-spacing: 1px; flex: 1; }
+    #obj-color { width: 30px; height: 26px; border: none; border-radius: 5px; cursor: pointer; background: none; padding: 0; }
+
+    #info-panel {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: rgba(8, 12, 35, 0.82); border: 1px solid rgba(100, 160, 255, 0.18);
+      border-radius: 12px; padding: 9px 22px; color: rgba(170, 200, 255, 0.6);
+      font-size: 0.7rem; letter-spacing: 1.4px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); z-index: 100;
+      white-space: nowrap; max-width: 90vw; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    #slider-panel {
+      position: fixed; bottom: 70px; right: 20px;
+      background: rgba(8, 12, 35, 0.88); border: 1px solid rgba(100, 160, 255, 0.18);
+      border-radius: 12px; padding: 15px; z-index: 100; min-width: 200px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    }
+    .slider-row { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
+    .slider-row:last-child { margin-bottom: 0; }
+    .slider-label { color: #7eb8ff; font-size: 0.68rem; letter-spacing: 1px; width: 76px; }
+    input[type=range] {
+      -webkit-appearance: none; flex: 1; height: 3px;
+      background: rgba(100,160,255,0.2); border-radius: 3px; outline: none;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 11px; height: 11px;
+      border-radius: 50%; background: #4a8fff; cursor: pointer;
+    }
+    .slider-val { color: rgba(170,200,255,0.55); font-size: 0.66rem; width: 26px; text-align: right; }
+
+    #fps-counter {
+      position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+      color: rgba(80,200,100,0.55); font-size: 0.68rem; letter-spacing: 1px; z-index: 100;
+    }
+
+    #gltf-input { display: none; }
+    #btn-sliders { display: none; } /* desktop: hidden — shown only on mobile */
+
+    #load-overlay {
+      position: fixed; inset: 0; background: rgba(5,5,20,0.75);
+      display: none; align-items: center; justify-content: center; z-index: 300;
+      -webkit-backdrop-filter: blur(4px);
+      backdrop-filter: blur(4px);
+    }
+    #load-overlay span {
+      background: rgba(10,16,45,0.95); border: 1px solid rgba(100,160,255,0.3);
+      border-radius: 14px; padding: 18px 38px; color: #7eb8ff;
+      font-size: 0.88rem; letter-spacing: 2px;
+    }
+
+    /* ── Mobile ──────────────────────────────────────────────────────────── */
+    @media (max-width: 640px) {
+      #ui { top: 12px; left: 12px; }
+      #ui h1 { font-size: 1rem; letter-spacing: 1px; }
+      #ui p { display: none; }
+
+      #fps-counter { display: none; }
+
+      /* Controls → horizontal pill bar at bottom */
+      #controls {
+        top: auto;
+        bottom: 62px;
+        right: 0; left: 0;
+        min-width: 0;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding: 0 10px;
+        gap: 6px;
+      }
+      #controls::-webkit-scrollbar { display: none; }
+
+      .ctrl-btn {
+        flex-shrink: 0;
+        white-space: nowrap;
+        padding: 11px 16px;
+        min-height: 44px;
+        font-size: 0.8rem;
+      }
+
+      #color-row {
+        flex-shrink: 0;
+        white-space: nowrap;
+        min-height: 44px;
+        padding: 0 12px;
+      }
+
+      #btn-sliders { display: flex; align-items: center; }
+
+      /* Slider panel → full-width above controls bar */
+      #slider-panel {
+        bottom: 116px;
+        top: auto;
+        right: 10px; left: 10px;
+        min-width: 0;
+        max-height: 50vh;
+        overflow-y: auto;
+        display: none;
+        -webkit-backdrop-filter: blur(10px);
+        backdrop-filter: blur(10px);
+      }
+      #slider-panel.open { display: block; }
+
+      /* Bigger thumb for touch */
+      input[type=range]::-webkit-slider-thumb { width: 20px; height: 20px; }
+
+      #info-panel {
+        bottom: 8px;
+        font-size: 0.62rem;
+        letter-spacing: 0.8px;
+        padding: 7px 14px;
+      }
+    }
+  </style>
+</head>
+<body>
+<div id="canvas-container"></div>
+
+<div id="ui">
+  <h1>ระบบภาพ 3D Pro</h1>
+  <p>
+    ลาก → หมุน &nbsp;|&nbsp; Scroll → ซูม<br>
+    คลิก → เลือก/burst &nbsp;|&nbsp; ดับเบิลคลิก → ซูมเข้า<br>
+    ลากวัตถุ → ย้ายตำแหน่ง
+  </p>
+</div>
+
+<div id="fps-counter">-- FPS</div>
+
+<div id="controls">
+  <button type="button" class="ctrl-btn active" id="btn-rotate">⟳ หมุนอัตโนมัติ</button>
+  <button type="button" class="ctrl-btn" id="btn-wireframe">◇ Wireframe</button>
+  <button type="button" class="ctrl-btn" id="btn-explode">✦ Explode</button>
+  <button type="button" class="ctrl-btn" id="btn-dof">◉ Depth of Field</button>
+  <button type="button" class="ctrl-btn" id="btn-theme">◈ เปลี่ยนธีม</button>
+  <button type="button" class="ctrl-btn" id="btn-reset">↺ Reset View</button>
+  <button type="button" class="ctrl-btn" id="btn-load">⊕ โหลด GLB / GLTF</button>
+  <button type="button" class="ctrl-btn" id="btn-sliders">⚙ ปรับค่า</button>
+  <div id="color-row">
+    <label for="obj-color">สีวัตถุ</label>
+    <input type="color" id="obj-color" value="#4a8fff" aria-label="เลือกสีวัตถุ" />
+  </div>
+</div>
+
+<div id="slider-panel">
+  <div class="slider-row">
+    <span class="slider-label">ความเร็ว</span>
+    <input type="range" id="sl-speed" min="0" max="100" value="30" aria-label="ความเร็ว" title="ความเร็ว" />
+    <span class="slider-val" id="sl-speed-val">30</span>
+  </div>
+  <div class="slider-row">
+    <span class="slider-label">ขนาด</span>
+    <input type="range" id="sl-scale" min="20" max="180" value="100" aria-label="ขนาด" title="ขนาด" />
+    <span class="slider-val" id="sl-scale-val">100</span>
+  </div>
+  <div class="slider-row">
+    <span class="slider-label">แสง</span>
+    <input type="range" id="sl-light" min="0" max="100" value="70" aria-label="ความสว่างแสง" title="ความสว่างแสง" />
+    <span class="slider-val" id="sl-light-val">70</span>
+  </div>
+  <div class="slider-row">
+    <span class="slider-label">อนุภาค</span>
+    <input type="range" id="sl-particles" min="0" max="100" value="50" aria-label="ความหนาแน่นอนุภาค" title="ความหนาแน่นอนุภาค" />
+    <span class="slider-val" id="sl-particles-val">50</span>
+  </div>
+  <div class="slider-row">
+    <span class="slider-label">DOF Blur</span>
+    <input type="range" id="sl-dof" min="0" max="100" value="40" aria-label="DOF Blur" title="DOF Blur" />
+    <span class="slider-val" id="sl-dof-val">40</span>
+  </div>
+</div>
+
+<div id="info-panel">คลิกวัตถุเพื่อเลือก | ดับเบิลคลิกเพื่อซูมเข้า | ลากเพื่อย้ายตำแหน่ง</div>
+
+<div id="load-overlay"><span>กำลังโหลดโมเดล…</span></div>
+<input type="file" id="gltf-input" accept=".gltf,.glb" aria-label="เลือกไฟล์ GLB หรือ GLTF" />
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls }    from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer }   from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass }       from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass }  from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { BokehPass }        from 'three/addons/postprocessing/BokehPass.js';
+import { AfterimagePass }   from 'three/addons/postprocessing/AfterimagePass.js';
+import { RoomEnvironment }  from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFLoader }       from 'three/addons/loaders/GLTFLoader.js';
+
+// ── Renderer ────────────────────────────────────────────────────────────────
+const container = document.getElementById('canvas-container');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.85;
+container.appendChild(renderer.domElement);
+
+// ── Scene & Camera ───────────────────────────────────────────────────────────
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x050510, 0.028);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(0, 5, 18);
+
+// ── Environment Map (HDRI-like) ──────────────────────────────────────────────
+const pmrem = new THREE.PMREMGenerator(renderer);
+pmrem.compileEquirectangularShader();
+const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environment = envTex;
+scene.background = new THREE.Color(0x050510);
+pmrem.dispose();
+
+// ── Post-processing ──────────────────────────────────────────────────────────
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.35, 0.25, 0.80);
+composer.addPass(bloom);
+
+const bokeh = new BokehPass(scene, camera, { focus: 18, aperture: 0, maxblur: 0.014 });
+composer.addPass(bokeh);
+
+const afterimage = new AfterimagePass(0);
+composer.addPass(afterimage);
+
+// DOF state
+let dofEnabled   = false;
+let dofStrength  = 0.4;   // 0–1 from slider
+let dofAperCur   = 0;
+let dofAperTgt   = 0;
+// Motion-blur state
+let mbDampCur    = 0;
+let mbDampTgt    = 0;
+const prevCamPos = new THREE.Vector3();
+
+// ── Orbit Controls ───────────────────────────────────────────────────────────
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping  = true;
+controls.dampingFactor  = 0.06;
+controls.minDistance    = 3;
+controls.maxDistance    = 60;
+controls.autoRotate     = true;
+controls.autoRotateSpeed = 0.6;
+
+// ── Lights ───────────────────────────────────────────────────────────────────
+scene.add(new THREE.AmbientLight(0x101030, 1.0));
+
+const pl1 = new THREE.PointLight(0x4488ff, 45, 30);
+pl1.position.set(8, 8, 4);
+pl1.castShadow = true;
+pl1.shadow.mapSize.set(1024, 1024);
+pl1.shadow.radius = 5;
+scene.add(pl1);
+
+const pl2 = new THREE.PointLight(0xff4488, 35, 30);
+pl2.position.set(-8, 4, -4);
+scene.add(pl2);
+
+const pl3 = new THREE.PointLight(0x44ffaa, 28, 25);
+pl3.position.set(0, -3, 8);
+scene.add(pl3);
+
+[pl1, pl2, pl3].forEach(l => {
+  const h = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 6), new THREE.MeshBasicMaterial({ color: l.color }));
+  h.position.copy(l.position);
+  scene.add(h);
+});
+
+// ── Floor (real shadow receiver) ─────────────────────────────────────────────
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(60, 60),
+  new THREE.MeshStandardMaterial({ color: 0x080818, roughness: 0.9, metalness: 0.1, envMapIntensity: 0.3 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -4;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const grid = new THREE.GridHelper(60, 60, 0x112244, 0x0a1030);
+grid.position.y = -3.99;
+scene.add(grid);
+
+// ── Objects ──────────────────────────────────────────────────────────────────
+const objects         = [];
+const originPositions = [];
+const blobShadows     = [];
+const gltfModels      = [];
+
+const META = [
+  { name: 'Icosahedron', geo: new THREE.IcosahedronGeometry(1.4, 1),           pos: [0,0,0],   color: 0x4a8fff },
+  { name: 'Torus Knot',  geo: new THREE.TorusKnotGeometry(0.9, 0.28, 128, 16), pos: [-4,0,0],  color: 0xff4488 },
+  { name: 'Octahedron',  geo: new THREE.OctahedronGeometry(1.2),                pos: [4,0,0],   color: 0x44ffaa },
+  { name: 'Dodecahedron',geo: new THREE.DodecahedronGeometry(1.1),              pos: [0,0,-4],  color: 0xffaa44 },
+  { name: 'Cone',        geo: new THREE.ConeGeometry(0.9, 2.2, 8),              pos: [0,0,4],   color: 0xdd44ff },
+  { name: 'Torus',       geo: new THREE.TorusGeometry(1, 0.35, 20, 60),         pos: [-4,0,-4], color: 0x44ccff },
+  { name: 'Box',         geo: new THREE.BoxGeometry(1.6, 1.6, 1.6),             pos: [4,0,-4],  color: 0xff6644 },
+  { name: 'Sphere',      geo: new THREE.SphereGeometry(1.1, 32, 32),            pos: [-4,0,4],  color: 0x66ff88 },
+  { name: 'Tetrahedron', geo: new THREE.TetrahedronGeometry(1.3),               pos: [4,0,4],   color: 0xffee44 },
+];
+
+META.forEach((m, i) => {
+  const mesh = new THREE.Mesh(
+    m.geo,
+    new THREE.MeshStandardMaterial({ color: m.color, metalness: 0.55, roughness: 0.30, envMapIntensity: 0.7 })
+  );
+  mesh.position.set(...m.pos);
+  mesh.castShadow = true;
+  mesh.userData = { name: m.name, index: i, baseColor: m.color };
+  scene.add(mesh);
+  objects.push(mesh);
+  originPositions.push(new THREE.Vector3(...m.pos));
+  blobShadows.push(makeBlob(m.pos[0], m.pos[2]));
+});
+
+function makeBlob(x, z) {
+  const blob = new THREE.Mesh(
+    new THREE.CircleGeometry(1.2, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0x000000, transparent: true, opacity: 0.38,
+      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
+    })
+  );
+  blob.rotation.x = -Math.PI / 2;
+  blob.position.set(x, -3.975, z);
+  blob.renderOrder = 1;
+  scene.add(blob);
+  return blob;
+}
+
+// ── Ambient Particles ────────────────────────────────────────────────────────
+const N_PART = 3000;
+const pPos = new Float32Array(N_PART * 3);
+const pCol = new Float32Array(N_PART * 3);
+for (let i = 0; i < N_PART; i++) {
+  const r = 12 + Math.random() * 14;
+  const th = Math.random() * Math.PI * 2;
+  const ph = Math.acos(2 * Math.random() - 1);
+  pPos[i*3]   = r * Math.sin(ph) * Math.cos(th);
+  pPos[i*3+1] = r * Math.sin(ph) * Math.sin(th);
+  pPos[i*3+2] = r * Math.cos(ph);
+  const c = new THREE.Color().setHSL(Math.random(), 0.8, 0.6);
+  pCol[i*3] = c.r; pCol[i*3+1] = c.g; pCol[i*3+2] = c.b;
+}
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+pGeo.setAttribute('color',    new THREE.BufferAttribute(pCol, 3));
+const pMat = new THREE.PointsMaterial({ size: 0.07, vertexColors: true, transparent: true, opacity: 0.85 });
+const ambientParticles = new THREE.Points(pGeo, pMat);
+scene.add(ambientParticles);
+
+// ── Burst System ─────────────────────────────────────────────────────────────
+const activeBursts = [];
+
+function triggerBurst(position, color) {
+  const N = 90;
+  const pos = new Float32Array(N * 3);
+  const vel = [];
+  for (let i = 0; i < N; i++) {
+    pos[i*3] = position.x; pos[i*3+1] = position.y; pos[i*3+2] = position.z;
+    const th = Math.random() * Math.PI * 2;
+    const ph = Math.random() * Math.PI;
+    const sp = 0.06 + Math.random() * 0.18;
+    vel.push(new THREE.Vector3(
+      sp * Math.sin(ph) * Math.cos(th),
+      sp * Math.sin(ph) * Math.sin(th) + 0.05,
+      sp * Math.cos(ph)
+    ));
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({
+    color: new THREE.Color(color ?? 0x4488ff),
+    size: 0.16, transparent: true, opacity: 1,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const pts = new THREE.Points(geo, mat);
+  scene.add(pts);
+  activeBursts.push({ pts, geo, pos, vel, age: 0 });
+}
+
+// ── Raycaster ────────────────────────────────────────────────────────────────
+const raycaster = new THREE.Raycaster();
+const mouse     = new THREE.Vector2();
+
+function updateMouse(e) {
+  mouse.x =  (e.clientX / window.innerWidth)  * 2 - 1;
+  mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+}
+
+function sceneRootOf(obj) {
+  let o = obj;
+  while (o.parent && o.parent !== scene) o = o.parent;
+  return o;
+}
+
+// ── Selection ────────────────────────────────────────────────────────────────
+const infoPanel  = document.getElementById('info-panel');
+const colorRow   = document.getElementById('color-row');
+const colorInput = document.getElementById('obj-color');
+let selectedObj  = null;
+
+function selectObject(obj) {
+  if (selectedObj && selectedObj !== obj) {
+    selectedObj.traverse(c => {
+      if (c.isMesh && c.material?.emissive) {
+        c.material.emissive.setHex(0x000000);
+        c.material.emissiveIntensity = 0;
+      }
+    });
+  }
+  selectedObj = obj;
+  obj.traverse(c => {
+    if (c.isMesh && c.material?.emissive) {
+      c.material.emissive.setHex(c.userData.baseColor ?? 0x4488ff);
+      c.material.emissiveIntensity = 0.35;
+    }
+  });
+
+  const baseHex = obj.userData.baseColor ?? obj.material?.color?.getHex() ?? 0x4488ff;
+  colorInput.value = '#' + new THREE.Color(baseHex).getHexString();
+  colorRow.style.display = 'flex';
+
+  // DOF focus
+  const dist = camera.position.distanceTo(obj.position);
+  bokeh.uniforms['focus'].value = dist;
+  if (dofEnabled) {
+    dofAperTgt = dofStrength * 0.00010;
+    setTimeout(() => { dofAperTgt = dofStrength * 0.000028; }, 1400);
+  }
+
+  infoPanel.textContent = `${obj.userData.name ?? 'โมเดล'} | pos (${obj.position.x.toFixed(1)}, ${obj.position.y.toFixed(1)}, ${obj.position.z.toFixed(1)})`;
+}
+
+colorInput.addEventListener('input', e => {
+  if (!selectedObj) return;
+  const c = new THREE.Color(e.target.value);
+  selectedObj.traverse(ch => {
+    if (ch.isMesh && ch.material) {
+      ch.material.color?.copy(c);
+      ch.material.emissive?.copy(c);
+      ch.userData.baseColor = c.getHex();
+    }
+  });
+  selectedObj.userData.baseColor = c.getHex();
+});
+
+// ── Fly-to ───────────────────────────────────────────────────────────────────
+let flyActive   = false, flyProgress = 0;
+const flyS_pos  = new THREE.Vector3(), flyS_tgt = new THREE.Vector3();
+const flyE_pos  = new THREE.Vector3(), flyE_tgt = new THREE.Vector3();
+
+function flyTo(obj) {
+  flyActive = true; flyProgress = 0;
+  flyS_pos.copy(camera.position);
+  flyS_tgt.copy(controls.target);
+  const dir = camera.position.clone().sub(obj.position).normalize();
+  flyE_pos.copy(obj.position).addScaledVector(dir, 4.5);
+  flyE_tgt.copy(obj.position);
+  controls.enabled = false;
+}
+
+function easeIO(t) { return t < 0.5 ? 2*t*t : -1+(4-2*t)*t; }
+
+// ── Drag & Drop ──────────────────────────────────────────────────────────────
+let dragObj        = null;
+let isDragging     = false;
+let clickTimeout   = null;
+const ptrDown      = { x: 0, y: 0 };
+const dragPlane    = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const dragIntersect= new THREE.Vector3();
+const dragOffset   = new THREE.Vector3();
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  ptrDown.x = e.clientX; ptrDown.y = e.clientY;
+  isDragging = false;
+  updateMouse(e);
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(objects, true);
+  if (hits.length > 0) {
+    const root = sceneRootOf(hits[0].object);
+    if (objects.includes(root)) {
+      dragObj = root;
+      dragPlane.constant = -root.position.y;
+      raycaster.ray.intersectPlane(dragPlane, dragIntersect);
+      dragOffset.subVectors(root.position, dragIntersect);
+      controls.enabled = false;
+    }
+  }
+});
+
+renderer.domElement.addEventListener('pointermove', e => {
+  if (!dragObj) return;
+  const dragThreshold = e.pointerType === 'touch' ? 12 : 5;
+  if (Math.hypot(e.clientX - ptrDown.x, e.clientY - ptrDown.y) > dragThreshold) {
+    isDragging = true;
+    container.classList.add('dragging');
+    updateMouse(e);
+    raycaster.setFromCamera(mouse, camera);
+    if (raycaster.ray.intersectPlane(dragPlane, dragIntersect)) {
+      dragObj.position.x = dragIntersect.x + dragOffset.x;
+      dragObj.position.z = dragIntersect.z + dragOffset.z;
+      const bi = objects.indexOf(dragObj);
+      if (bi >= 0 && blobShadows[bi]) {
+        blobShadows[bi].position.x = dragObj.position.x;
+        blobShadows[bi].position.z = dragObj.position.z;
+      }
+    }
+  }
+});
+
+renderer.domElement.addEventListener('pointerup', e => {
+  if (e.button !== 0) return;
+  if (dragObj && !isDragging) {
+    const clicked = dragObj;
+    const now = Date.now();
+    if (clickTimeout && (now - clickTimeout._ts) < 280) {
+      clearTimeout(clickTimeout);
+      clickTimeout = null;
+      flyTo(clicked);
+    } else {
+      const t = setTimeout(() => {
+        selectObject(clicked);
+        triggerBurst(clicked.position, clicked.userData.baseColor);
+        clickTimeout = null;
+      }, 240);
+      t._ts = now;
+      clickTimeout = t;
+    }
+  } else if (dragObj && isDragging) {
+    const idx = objects.indexOf(dragObj);
+    if (idx >= 0) originPositions[idx].copy(dragObj.position);
+  }
+  if (dragObj) {
+    dragObj = null; isDragging = false;
+    container.classList.remove('dragging');
+    if (!flyActive) controls.enabled = true;
+  }
+});
+
+// click on empty → deselect
+renderer.domElement.addEventListener('click', e => {
+  updateMouse(e);
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(objects, true);
+  if (hits.length === 0 && selectedObj) {
+    selectedObj.traverse(c => {
+      if (c.isMesh && c.material?.emissive) { c.material.emissive.setHex(0x000000); c.material.emissiveIntensity = 0; }
+    });
+    selectedObj = null;
+    colorRow.style.display = 'none';
+    infoPanel.textContent = 'คลิกวัตถุเพื่อเลือก | ดับเบิลคลิกเพื่อซูมเข้า | ลากเพื่อย้ายตำแหน่ง';
+  }
+});
+
+// ── GLTF Loader ──────────────────────────────────────────────────────────────
+const gltfLoader  = new GLTFLoader();
+const loadOverlay = document.getElementById('load-overlay');
+
+document.getElementById('btn-load').addEventListener('click', () => {
+  document.getElementById('gltf-input').click();
+});
+
+document.getElementById('gltf-input').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  loadOverlay.style.display = 'flex';
+  const url = URL.createObjectURL(file);
+
+  gltfLoader.load(url, gltf => {
+    const model = gltf.scene;
+    const box   = new THREE.Box3().setFromObject(model);
+    const ctr   = box.getCenter(new THREE.Vector3());
+    const sz    = box.getSize(new THREE.Vector3());
+    const sc    = 2.8 / Math.max(sz.x, sz.y, sz.z);
+
+    model.scale.setScalar(sc);
+    model.position.sub(ctr.multiplyScalar(sc));
+    model.userData.name = file.name.replace(/\.(gltf|glb)$/i, '');
+
+    model.traverse(c => {
+      if (c.isMesh) {
+        c.castShadow = c.receiveShadow = true;
+        if (c.material) {
+          c.material.envMapIntensity = 1.3;
+          c.userData.baseColor = c.material.color?.getHex() ?? 0xffffff;
+        }
+      }
+    });
+
+    scene.add(model);
+    objects.push(model);
+    originPositions.push(model.position.clone());
+    blobShadows.push(makeBlob(model.position.x, model.position.z));
+    gltfModels.push(model);
+    URL.revokeObjectURL(url);
+    loadOverlay.style.display = 'none';
+    infoPanel.textContent = `โหลดสำเร็จ: ${model.userData.name}`;
+  }, undefined, err => {
+    loadOverlay.style.display = 'none';
+    infoPanel.textContent = `โหลดไม่สำเร็จ: ${err.message}`;
+  });
+  e.target.value = '';
+});
+
+// ── Themes ───────────────────────────────────────────────────────────────────
+const THEMES = [
+  { bg: 0x050510, fog: 0x050510, l1: 0x4488ff, l2: 0xff4488, l3: 0x44ffaa },
+  { bg: 0x100510, fog: 0x100510, l1: 0xff6633, l2: 0xffcc00, l3: 0xff33aa },
+  { bg: 0x001510, fog: 0x001510, l1: 0x00ffcc, l2: 0x00aaff, l3: 0x66ff44 },
+  { bg: 0x100800, fog: 0x100800, l1: 0xffaa00, l2: 0xff5500, l3: 0xffdd44 },
+];
+let themeIdx = 0;
+
+// ── State ────────────────────────────────────────────────────────────────────
+let autoRotate = true;
+let wireframe  = false;
+let exploded   = false;
+let speed      = 0.30;
+let scaleFactor = 1;
+
+// ── Button Handlers ──────────────────────────────────────────────────────────
+document.getElementById('btn-rotate').addEventListener('click', ev => {
+  autoRotate = !autoRotate;
+  controls.autoRotate = autoRotate;
+  ev.target.classList.toggle('active', autoRotate);
+});
+document.getElementById('btn-wireframe').addEventListener('click', ev => {
+  wireframe = !wireframe;
+  objects.forEach(o => o.traverse(c => { if (c.isMesh && c.material) c.material.wireframe = wireframe; }));
+  ev.target.classList.toggle('active', wireframe);
+});
+document.getElementById('btn-explode').addEventListener('click', ev => {
+  exploded = !exploded;
+  ev.target.classList.toggle('active', exploded);
+});
+document.getElementById('btn-dof').addEventListener('click', ev => {
+  dofEnabled = !dofEnabled;
+  dofAperTgt = dofEnabled ? dofStrength * 0.000028 : 0;
+  ev.target.classList.toggle('active', dofEnabled);
+});
+document.getElementById('btn-theme').addEventListener('click', () => {
+  themeIdx = (themeIdx + 1) % THEMES.length;
+  const t = THEMES[themeIdx];
+  scene.background = new THREE.Color(t.bg);
+  scene.fog.color.setHex(t.fog);
+  pl1.color.setHex(t.l1); pl2.color.setHex(t.l2); pl3.color.setHex(t.l3);
+});
+document.getElementById('btn-reset').addEventListener('click', () => {
+  camera.position.set(0, 5, 18);
+  controls.target.set(0, 0, 0);
+  controls.update();
+});
+document.getElementById('btn-sliders').addEventListener('click', () => {
+  document.getElementById('slider-panel').classList.toggle('open');
+});
+
+// ── Sliders ──────────────────────────────────────────────────────────────────
+function bindSlider(id, valId, cb) {
+  const el = document.getElementById(id), vEl = document.getElementById(valId);
+  el.addEventListener('input', () => { vEl.textContent = el.value; cb(+el.value); });
+}
+bindSlider('sl-speed', 'sl-speed-val', v => { speed = v/100; controls.autoRotateSpeed = v*0.02; });
+bindSlider('sl-scale', 'sl-scale-val', v => { scaleFactor = v/100; });
+bindSlider('sl-light', 'sl-light-val', v => {
+  const f = v/70;
+  pl1.intensity = 45*f; pl2.intensity = 35*f; pl3.intensity = 28*f;
+});
+bindSlider('sl-particles', 'sl-particles-val', v => { pMat.opacity = (v/100)*0.9; });
+bindSlider('sl-dof', 'sl-dof-val', v => {
+  dofStrength = v/100;
+  if (dofEnabled) dofAperTgt = dofStrength * 0.000028;
+});
+
+// ── FPS ──────────────────────────────────────────────────────────────────────
+let frameCount = 0, lastFpsT = performance.now();
+const fpsEl = document.getElementById('fps-counter');
+
+// ── Resize ───────────────────────────────────────────────────────────────────
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ── Animation Loop ────────────────────────────────────────────────────────────
+const clock = new THREE.Clock();
+prevCamPos.copy(camera.position);
+
+function animate() {
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+
+  // FPS
+  frameCount++;
+  const now = performance.now();
+  if (now - lastFpsT >= 1000) {
+    fpsEl.textContent = `${frameCount} FPS`;
+    frameCount = 0; lastFpsT = now;
+  }
+
+  // Motion blur – activate when camera moves
+  const moved = camera.position.distanceTo(prevCamPos) > 0.012;
+  mbDampTgt = moved ? 0.84 : 0;
+  mbDampCur += (mbDampTgt - mbDampCur) * 0.1;
+  afterimage.uniforms['damp'].value = mbDampCur;
+  prevCamPos.copy(camera.position);
+
+  // DOF aperture lerp
+  dofAperCur += (dofAperTgt - dofAperCur) * 0.055;
+  bokeh.uniforms['aperture'].value = dofAperCur;
+
+  // Fly-to
+  if (flyActive) {
+    flyProgress = Math.min(1, flyProgress + 0.024);
+    const e = easeIO(flyProgress);
+    camera.position.lerpVectors(flyS_pos, flyE_pos, e);
+    controls.target.lerpVectors(flyS_tgt, flyE_tgt, e);
+    if (flyProgress >= 1) { flyActive = false; controls.enabled = true; controls.update(); }
+  }
+
+  // Animate scene objects
+  objects.forEach((obj, i) => {
+    const isGltf = gltfModels.includes(obj);
+    const phase  = (i / objects.length) * Math.PI * 2;
+
+    if (!isGltf) {
+      obj.rotation.x += speed * 0.008 * (i % 2 === 0 ? 1 : -1);
+      obj.rotation.y += speed * 0.012;
+    }
+
+    // Float (skip Y if dragging this object)
+    if (!(isDragging && dragObj === obj)) {
+      const floatY = originPositions[i].y + Math.sin(t * 0.8 + phase) * 0.4;
+      obj.position.y += (floatY - obj.position.y) * 0.05;
+    }
+
+    // Explode / collapse (skip XZ if dragging)
+    if (!(isDragging && dragObj === obj)) {
+      if (exploded) {
+        const dir = originPositions[i].clone().normalize();
+        const tgt = originPositions[i].clone().addScaledVector(dir, 4.5);
+        obj.position.x += (tgt.x - obj.position.x) * 0.04;
+        obj.position.z += (tgt.z - obj.position.z) * 0.04;
+      } else {
+        obj.position.x += (originPositions[i].x - obj.position.x) * 0.04;
+        obj.position.z += (originPositions[i].z - obj.position.z) * 0.04;
+      }
+    }
+
+    // Scale
+    const ts = scaleFactor;
+    obj.scale.lerp(new THREE.Vector3(ts, ts, ts), 0.06);
+
+    // Pulse selected
+    if (selectedObj === obj) obj.scale.multiplyScalar(1 + Math.sin(t * 4) * 0.035);
+
+    // Blob contact shadow
+    const blob = blobShadows[i];
+    if (blob) {
+      const h = obj.position.y + 4;
+      blob.scale.setScalar(Math.max(0.3, 1 - h * 0.055));
+      blob.material.opacity = Math.max(0.04, 0.38 - h * 0.04);
+      if (!(isDragging && dragObj === obj)) {
+        blob.position.x = obj.position.x;
+        blob.position.z = obj.position.z;
+      }
+    }
+  });
+
+  // Animate lights
+  pl1.position.x = Math.sin(t * 0.5) * 10;
+  pl1.position.z = Math.cos(t * 0.5) * 10;
+  pl2.position.x = Math.cos(t * 0.38) * 8;
+  pl2.position.z = Math.sin(t * 0.38) * 8;
+  pl3.position.y = Math.sin(t * 0.28) * 5 - 1;
+
+  // Burst particles
+  for (let b = activeBursts.length - 1; b >= 0; b--) {
+    const burst = activeBursts[b];
+    burst.age += 0.024;
+    const pa = burst.geo.attributes.position.array;
+    for (let k = 0; k < burst.vel.length; k++) {
+      burst.vel[k].y -= 0.003;
+      pa[k*3]   += burst.vel[k].x;
+      pa[k*3+1] += burst.vel[k].y;
+      pa[k*3+2] += burst.vel[k].z;
+    }
+    burst.geo.attributes.position.needsUpdate = true;
+    burst.pts.material.opacity = Math.max(0, 1 - burst.age * 1.1);
+    if (burst.age > 1.6) {
+      scene.remove(burst.pts);
+      burst.geo.dispose();
+      burst.pts.material.dispose();
+      activeBursts.splice(b, 1);
+    }
+  }
+
+  // Ambient particles
+  ambientParticles.rotation.y += 0.00018;
+  ambientParticles.rotation.x += 0.00008;
+
+  controls.update();
+  composer.render();
+}
+
+animate();
+</script>
+</body>
+</html>
